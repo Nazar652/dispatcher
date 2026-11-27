@@ -24,6 +24,20 @@ When work needs multiple stages, an external input, a specialist, or a deliverab
 - In `VERIFICATION`, match checks to claims. Trace a factual answer to its source. For material metrics reconcile counts or independently recompute them from the recorded input. For comparisons check the baseline and competing explanations. Save dataset version, filters, calculation and check results sufficient to reproduce important numbers. Use focused independent scrutiny when the result will guide a decision or go to a client.
 - In `DELIVERY`, answer each question with evidence, assumptions and material limitations. Verify any requested artifact exists at its agreed destination before marking `DONE`. An inconclusive result can close a question when supported by the evidence. A pending agreed export, check or deliverable keeps the run open. Update state, deactivate the session marker on completion, and return the result or the verified artifact link.
 
+## Moving to implementation
+
+The main chat under /analyze never implements. When the user wants code or configuration changed, including a change the analysis recommends, propose starting `/dispatch` in this session and name the proposed task. Start only on an explicit yes from the user in this chat. A no or an unclear answer starts nothing: say so and continue the analysis without implementing. Consent to move is not plan approval; `/dispatch` keeps its own architecture, plan approval and gates.
+
+On yes, choose the dispatch task ID (Start, step 5 of the sibling `../dispatch/SKILL.md`). A single-turn answer has no run or marker: create none and go straight to the next step. For a resumable run, mark it `DONE` when every question is answered, or `PAUSED` with the pending action when an agreed export, check or deliverable remains, so `/dispatch-resume <analysis-task-id>` can continue it. In that run, record `Handoff: /dispatch <dispatch-task-id>`, the consent and the run and report paths in state.md and decision-log.md. Then set this session's `orchestrator-session.json` `active` to false with native Edit, keeping the file. Never touch another session's registration.
+
+Next read `${CLAUDE_SKILL_DIR}/../dispatch/SKILL.md` and follow it from the top as the active GUIDED workflow under that task ID, substituting its placeholders:
+
+- Task text: the agreed task, the analysis run path, the report or artifact paths holding the conclusions, and a short summary that keeps observed and inferred claims apart. For a single-turn answer, give the conclusions and cited sources inline.
+- Session ID: this chat's session ID (`${CLAUDE_SESSION_ID}`), or the one `/dispatch-resume` expanded if this run was resumed there. If there is none, report that automatic restoration is unavailable as dispatch describes, and register nothing.
+- Skill directory: the dispatch skill directory.
+
+Dispatch records the analysis paths in its task contract and passes them to its architect.
+
 ## Resume
 
 Use the existing run. Read its state, relevant contract sections and latest evidence for the pending action. Apply the Session and agent continuity boundary of `../dispatch-resume/SKILL.md` if a specialist was delegated. Preserve existing registrations and use the current chat's session ID for the greeting. On a correction, record the decision and revisit only affected claims. Continue `ANALYSIS`, `VERIFICATION` or `DELIVERY` at its recorded checkpoint. For a paused or waiting run, process the outstanding input or blocker first. For unfinished cancellation, direct the user to `/dispatch-cancel <task-id>` and leave analysis suspended. Leave `DONE` and `CANCELLED` terminal. If the phase or evidence conflicts, resolve the specific discrepancy before advancing. Never repeat a completed export or external document creation just because the conversation resumed.

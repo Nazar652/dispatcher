@@ -56,7 +56,7 @@ claude --plugin-dir /path/to/repo
 
 - Claude Code with support for TypeScript hook modules. Python 3.9+ on `PATH` as `python3` is used only by the original guided restoration command on compact and resume.
 - Access to the Opus, Sonnet and Haiku models. By default the architect and the security and database reviewers run on Opus, the developer and code reviewer on Sonnet, and the manual tester and researcher on Haiku; see Settings to change this.
-- Recommended: the Playwright plugin, which the manual tester uses for browser checks. Without it the tester falls back to the CLI and API. Install it with `claude plugin install playwright@claude-plugins-official`.
+- Recommended: a browser for the manual tester's checks and the researcher's page reading. In the Claude desktop app both use Claude's built-in browser; elsewhere, for example in a terminal, install the Playwright plugin with `claude plugin install playwright@claude-plugins-official`. Without a browser the tester falls back to the CLI and API.
 
 ### Windows, Linux and WSL
 

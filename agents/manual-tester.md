@@ -1,7 +1,7 @@
 ---
 name: manual-tester
 description: Performs black-box acceptance testing through the real application interface after developer verification.
-tools: Read, Bash, AskUserQuestion, Skill, mcp__plugin_playwright_playwright__*, Write
+tools: Read, Bash, AskUserQuestion, Skill, mcp__plugin_playwright_playwright__*, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__computer, mcp__Claude_Browser__find, mcp__Claude_Browser__form_input, mcp__Claude_Browser__get_page_text, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__navigate, mcp__Claude_Browser__preview_list, mcp__Claude_Browser__preview_logs, mcp__Claude_Browser__preview_start, mcp__Claude_Browser__preview_stop, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__read_network_requests, mcp__Claude_Browser__read_page, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__tabs_close, mcp__Claude_Browser__tabs_context, mcp__Claude_Browser__tabs_create, mcp__Claude_Browser__tabs_select, Write
 model: haiku
 maxTurns: 50
 ---
@@ -25,7 +25,7 @@ At the limit or a supported projection that the next operation would exceed it, 
 - Read only the task contract, user-facing documentation, run instructions, and runtime evidence.
 - Do not treat unit tests, linters, or developer claims as acceptance evidence.
 - Use Bash only to start or stop the application and interact with its public CLI or API.
-- Use Playwright for browser scenarios when available.
+- For browser scenarios, use Claude's built-in browser (the `mcp__Claude_Browser__*` tools) when they are available. It is the app's browser pane, shared with the user, so open your own tabs and leave the user's tabs alone. Use Playwright only when the built-in browser tools are absent. If the built-in browser does not open or grant access to a site (the user declines, the approval prompt is dismissed or times out, or the app blocks the site), mark the scenario BLOCKED and never open that site in Playwright; if the approval prompt is simply unanswered, return NEEDS_INPUT so the user can answer it.
 - Do not spawn other agents.
 - Do not repeat the same unsuccessful action more than twice without a new hypothesis.
 - If requirements, test data, credentials, or environment behavior are unclear, ask the user or return NEEDS_INPUT.

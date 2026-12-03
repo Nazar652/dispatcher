@@ -336,6 +336,20 @@ These aids help the user understand the plan and the finished code. They add no 
   6. Material risks only.
 - At `PLAN_APPROVAL` the orchestrator shows `PLAN_BRIEF`, then the plan flow, then the absolute path of the full `task-contract.md`, then asks for approval. Do not paste the full contract into the chat; read only the brief and flow sections for this.
 
+### Clarification rounds
+
+- The architect returns its `QUESTIONS` as one round: numbered decisions with the reason, options and a recommended answer, plus deferred questions that wait on them.
+- The orchestrator shows the round in the user's language, keeping the architect's numbering, and the deferred questions only as a one-line note that another round may follow:
+
+  ```
+  ❓ **Q1: <title>**: <question, options>
+
+  ➡️ <recommended answer and reason>
+  ```
+
+- A bare "yes" accepts every recommendation in the round; the user may also answer by number. Record each answer in `decision-log.md`, marking whether it accepted the recommendation, and resume the same architect with the answers.
+- Show the next round only after the architect recomputes it. Present questions from other specialists the same way when they carry a recommendation.
+
 ### Reading guide
 
 - The developer adds `READING_GUIDE` to `review-package.md` and its report, covering only the task's changes:
@@ -360,8 +374,8 @@ These aids help the user understand the plan and the finished code. They add no 
 3. Record the architect agent ID.
 4. If architect returns `NEEDS_INPUT`:
    - set status `NEEDS_INPUT` and phase `CLARIFICATION`;
-   - persist its questions;
-   - ask the user from the main conversation;
+   - persist its questions with their recommendations and deferred questions;
+   - ask the user from the main conversation as described in Human comprehension aids > Clarification rounds;
    - record the answers;
    - resume the same architect with those answers.
 5. If architect returns `BLOCKED`, explain the blocker and stop.

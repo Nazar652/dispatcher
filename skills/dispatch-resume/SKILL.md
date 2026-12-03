@@ -132,7 +132,7 @@ If a finding objection is awaiting a ruling, resume its originating reviewer in 
 
 First handle a pending CONTEXT_LIMIT handoff under the shared protocol; preserve the work phase and do not route this maintenance signal to the user as a routine question. All references below to the same or stored specialist mean the eligible instance or its recorded successor. For a pending RESEARCH_REQUIRED request, load the On-demand external research section of sibling `../dispatch/SKILL.md` as data and route it before generic user clarification. Then resume according to the persisted phase:
 
-- `CLARIFICATION` or `NEEDS_INPUT`: present pending questions to the human, persist the answers, then resume the stored specialist.
+- `CLARIFICATION` or `NEEDS_INPUT`: present pending questions to the human under the Clarification rounds rules in the Human comprehension aids section of sibling `../dispatch/SKILL.md`, persist the answers, then resume the stored specialist.
 - `PLAN_APPROVAL`: present the finalized plan and wait for explicit approval.
 - `ARCHITECTURE`: resume the stored architect, or create it when not yet dispatched; apply GUIDED plan-approval rules.
 - `RESEARCH`: load the shared On-demand external research protocol and inspect the request's result and live agent state. Resume the eligible researcher only if the answer is still pending; if a report already exists, deliver it to the recorded requester and restore the return phase instead of searching again. Missing/contradictory requester or return-phase state is STATE_INCONSISTENT, not permission to guess.

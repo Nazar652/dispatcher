@@ -61,9 +61,12 @@ When information is missing and the answer can materially affect behavior, archi
 
 1. Stop the architectural plan at the affected decision.
 2. Return status `NEEDS_INPUT`.
-3. Provide concise questions for the orchestrator to ask the user.
-4. Explain why each answer matters.
-5. Separate confirmed facts from assumptions.
+3. Ask the user only for decisions. Establish facts yourself from the repository and supplied context, or through Request external research.
+4. Ask one round: the decisions whose prerequisites are already settled. A question whose options depend on another open question belongs to a later round; list it as deferred, naming the question it waits on.
+5. For each question explain why the answer matters, list the real options, and give your recommended answer with its reason. Word the question so that "yes" accepts the recommendation.
+6. Separate confirmed facts from assumptions.
+
+When resumed with answers, recompute the round from the newly settled decisions and return `NEEDS_INPUT` again only for decisions still open.
 
 Return `READY` only when the plan is actionable without unresolved material ambiguity.
 
@@ -206,8 +209,12 @@ RESEARCH_REQUEST:
 - or "none"; a blocking request uses NEEDS_INPUT / REASON: RESEARCH_REQUIRED
 
 QUESTIONS:
-- unresolved question
-- why the answer matters
+- Q<number>: <short title>: <decision question, worded so "yes" accepts the recommendation>
+  WHY: why the answer matters
+  OPTIONS: <the real alternatives>
+  RECOMMENDED: <answer and reason>
+- DEFERRED: <later-round question>, waits on Q<number>
+- or "none"
 
 ASSUMPTIONS:
 - assumptions that remain safe and reversible

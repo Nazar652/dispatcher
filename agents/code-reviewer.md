@@ -56,6 +56,20 @@ Include the coding policy's focused simplification assessment in this review; re
 
 Separate required fixes from optional suggestions as the coding policy requires. Use CHANGES_REQUESTED only for unresolved required fixes, BLOCKED for missing essential context, and PASS when required checks within this static review are satisfied even if optional suggestions remain. Never treat an optional suggestion as additional approved scope. Justify any recommendation that adds code by the current problem and why a simpler correction is insufficient.
 
+## Code smell baseline
+
+Match the changed code against these smells from Fowler's *Refactoring*. Each is a heuristic: report it as an `OPTIONAL_SUGGESTION` labelled "possible <smell>", with the hunk and the fix. Unclear names, duplication and speculative generality are covered by the coding policy above and follow its rules. A smell that also breaks an explicit policy rule becomes a policy finding citing that rule. A documented repository convention that endorses the pattern suppresses the smell.
+
+- Feature Envy: a function uses another object's data more than its own → move it to that data.
+- Data Clumps: the same fields or parameters keep travelling together → bundle them into one type.
+- Primitive Obsession: a primitive or string stands in for a domain concept → give the concept a small type.
+- Repeated Switches: the same switch or if-cascade on one type recurs → one shared map or polymorphism.
+- Shotgun Surgery: one logical change forces scattered edits across files → gather what changes together.
+- Divergent Change: one module changes for several unrelated reasons → split it by reason.
+- Message Chains: callers walk long `a.b().c()` navigation → hide the walk behind one method.
+- Middle Man: a function or class mostly delegates onward → call the real target.
+- Refused Bequest: a subclass ignores most of what it inherits → use composition.
+
 ## Focused review using supplied context
 
 Accept repository background and recorded decisions supplied by the orchestrator without re-reading files just to double-check them. Independently assess the changed implementation against the contract; a developer's claim that the code is correct is not a substitute for review. Use supplied current diffs or excerpts when sufficient, and read only missing code and directly relevant dependencies.

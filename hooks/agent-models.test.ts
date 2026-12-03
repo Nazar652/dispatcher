@@ -1,29 +1,42 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { AgentSpawnInput, EngineInterface, On } from 'claude-code'
-import { parseAgentSettings, readAgentSettings } from './agent-models'
+import { appendInstructions, isFreshDispatcherSpawn, parseAgentSettings, readAgentSettings, resolveField, roleOfAgentType } from './agent-models'
 
 const HOME = '/home/tester'
 const PROJECT = '/work/app'
 const GLOBAL_FILE = `${HOME}/.claude/personal/.dispatcher/settings.md`
 const PROJECT_FILE = `${PROJECT}/.claude/personal/.dispatcher/settings.md`
 
-// a session in PROJECT/src with the given settings files, recording the model each spawn ends with
-function world(on: On, files: Record<string, string>): string[] {
+const AGENT_FILE = '---\ndescription: A role.\ntools: Read\n---\nYou are a role.'
+
+// a session in PROJECT/src with the given settings files, recording the model, prompt and type each spawn ends with;
+// every agent file is AGENT_FILE, and `refused` names the variants the engine refuses to register
+function world(on: On, files: Record<string, string>, refused: string[] = []): { models: string[], prompts: string[], types: string[] } {
   const spawnedModels: string[] = []
+  const spawnedPrompts: string[] = []
+  const spawnedTypes: string[] = []
   mock.env(on, { HOME })
   on('session.cwd', () => ({ value: `${PROJECT}/src` }))
   on('fs.exists', (_, e) => ({ value: e.path === `${PROJECT}/.git` }))
   on('fs.read', (_, e) => {
-    const text = files[e.path]
+    const text = /\/agents\/[a-z-]+\.md$/.test(e.path) ? AGENT_FILE : files[e.path]
     if (text === undefined) throw new Error(`missing ${e.path}`)
     return { value: text }
   })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('agent.register', (_, e) => (refused.includes(e.name) ? { deny: 'refused' } : { value: { agent: `dispatcher:${e.name}` } }))
+  on('ui.toast', () => ({ value: undefined }))
   on('agent.spawn', (_, e) => {
     spawnedModels.push(e.model ?? 'default')
+    spawnedPrompts.push(e.prompt)
+    spawnedTypes.push(e.subagentType)
     return { model: e.model ?? 'default', agentId: 'agent-1' }
   })
-  return spawnedModels
+  return { models: spawnedModels, prompts: spawnedPrompts, types: spawnedTypes }
 }
+
+const startSession = ($: { session: { start: (input: { cwd: string, surface: null, isInteractive: boolean }) => Promise<unknown> } }) =>
+  $.session.start({ cwd: `${PROJECT}/src`, surface: null, isInteractive: false })
 
 function spawnInput(subagentType: string, model?: string): AgentSpawnInput {
   return {
@@ -172,7 +185,7 @@ test('a relative or network start directory finds no settings files', async () =
 })
 
 test('a project model wins over the global one', async ($, on) => {
-  const spawned = world(on, {
+  const { models: spawned } = world(on, {
     [GLOBAL_FILE]: settings('- developer: model=sonnet\n- researcher: model=haiku'),
     [PROJECT_FILE]: settings('- developer: model=claude-opus-5-1'),
   })
@@ -182,7 +195,7 @@ test('a project model wins over the global one', async ($, on) => {
 })
 
 test('no settings, an explicit model, or another agent are left alone', async ($, on) => {
-  const spawned = world(on, { [PROJECT_FILE]: settings('- developer: model=opus') })
+  const { models: spawned } = world(on, { [PROJECT_FILE]: settings('- developer: model=opus') })
   await $.agent.spawn(spawnInput('dispatcher:architect'))
   await $.agent.spawn(spawnInput('dispatcher:developer', 'haiku'))
   await $.agent.spawn(spawnInput('general-purpose'))
@@ -190,10 +203,201 @@ test('no settings, an explicit model, or another agent are left alone', async ($
 })
 
 test('a context-only project line does not hide the global model', async ($, on) => {
-  const spawned = world(on, {
+  const { models: spawned } = world(on, {
     [GLOBAL_FILE]: settings('- developer: model=sonnet'),
     [PROJECT_FILE]: settings('- developer: context=300000'),
   })
   await $.agent.spawn(spawnInput('dispatcher:developer'))
   expect(spawned).toEqual(['sonnet'])
+})
+
+test('parses tools and deny lists of tool names, with none as an explicit empty list', () => {
+  expect(parseAgentSettings(settings([
+    '- researcher: tools=mcp__sentry__*,mcp__sentry__get_issue,WebFetch,WebFetch deny=NotebookEdit',
+    '- developer: tools=none deny=none',
+    '- architect: tools=Bash(git,mcp__plugin_x-y__search',
+    '- tester: tools=Bash',
+  ].join('\r\n')))).toEqual({
+    researcher: { tools: ['mcp__sentry__*', 'mcp__sentry__get_issue', 'WebFetch'], deniedTools: ['NotebookEdit'] },
+    developer: { tools: [], deniedTools: [] },
+    architect: { tools: ['mcp__plugin_x-y__search'] },
+    tester: { tools: ['Bash'] },
+  })
+})
+
+test('a tools or deny field with no valid entry is left out, so the other file applies', () => {
+  expect(parseAgentSettings(settings('- developer: tools=Bash(git:*) deny=*,mcp__x-y,1Tool model=haiku'))).toEqual({
+    developer: { model: 'haiku' },
+  })
+  expect(parseAgentSettings(settings('- researcher: deny=,'))).toEqual({})
+})
+
+test('a role repeated in one file keeps the last valid tools and deny, beside model and context', () => {
+  expect(parseAgentSettings(settings([
+    '- developer: tools=Bash model=haiku',
+    '- developer: tools=Edit deny=WebFetch',
+    '- developer: tools=Bash(git:*) context=60000',
+  ].join('\n')))).toEqual({
+    developer: { model: 'haiku', tools: ['Edit'], deniedTools: ['WebFetch'], contextTokens: 60_000 },
+  })
+})
+
+test('parses instruction lines of the seven roles in order, only from the Agent instructions section', () => {
+  const text = [
+    '## Agent models', '', '- developer: model=sonnet', '',
+    '## Agent instructions', '',
+    '- developer: Check Sentry before fixing a bug.',
+    '* Developer: Prefer small commits: one idea each.',
+    '- manual-tester: Use the staging URL',
+    '- tester: Not a role.',
+    'developer: not a list item',
+    '',
+    '## Additional notes', '', '- developer: not an instruction', '',
+  ].join('\r\n')
+
+  expect(parseAgentSettings(text)).toEqual({
+    developer: { model: 'sonnet', instructions: ['Check Sentry before fixing a bug.', 'Prefer small commits: one idea each.'] },
+    'manual-tester': { instructions: ['Use the staging URL'] },
+  })
+})
+
+test('none clears the instructions before it and leaves an explicit empty list', () => {
+  const lines = (text: string) => parseAgentSettings(`## Agent instructions\n${text}\n`)
+  expect(lines('- developer: first\n- developer: None')).toEqual({ developer: { instructions: [] } })
+  expect(lines('- developer: first\n- developer: none\n- developer: last')).toEqual({ developer: { instructions: ['last'] } })
+})
+
+test('resolves each field from the project, even an explicit empty one, then the global file', () => {
+  const files = {
+    globalSettings: {
+      developer: { model: 'sonnet', tools: ['Bash'], deniedTools: ['WebFetch'], instructions: ['global rule'] },
+      researcher: { tools: ['mcp__a__*'] },
+    },
+    projectSettings: {
+      developer: { model: 'opus', tools: [], instructions: [] },
+      architect: { deniedTools: ['Grep'] },
+    },
+  }
+
+  expect(resolveField('developer', 'model', files)).toBe('opus')
+  expect(resolveField('developer', 'tools', files)).toEqual([])
+  expect(resolveField('developer', 'deniedTools', files)).toEqual(['WebFetch'])
+  expect(resolveField('developer', 'instructions', files)).toEqual([])
+  expect(resolveField('researcher', 'tools', files)).toEqual(['mcp__a__*'])
+  expect(resolveField('architect', 'deniedTools', files)).toEqual(['Grep'])
+  expect(resolveField('architect', 'tools', files)).toBeUndefined()
+})
+
+test('a variant type, a plain type and an un-prefixed type name the same role', () => {
+  expect(roleOfAgentType('dispatcher:architect')).toBe('architect')
+  expect(roleOfAgentType('dispatcher:architect-custom')).toBe('architect')
+  expect(roleOfAgentType('dispatcher:manual-tester-custom')).toBe('manual-tester')
+  expect(roleOfAgentType('architect')).toBe('architect')
+  expect(roleOfAgentType('other:architect')).toBe('other:architect')
+  expect(roleOfAgentType('dispatcher:architect-custom-custom')).toBe('architect-custom')
+})
+
+test('only a new dispatcher agent is a fresh spawn', () => {
+  const fresh = spawnInput('dispatcher:developer')
+  expect(isFreshDispatcherSpawn(fresh)).toBe(true)
+  expect(isFreshDispatcherSpawn(spawnInput('dispatcher:developer-custom'))).toBe(true)
+  expect(isFreshDispatcherSpawn(spawnInput('developer'))).toBe(false)
+  expect(isFreshDispatcherSpawn(spawnInput('general-purpose'))).toBe(false)
+  expect(isFreshDispatcherSpawn({ ...fresh, resume: { agentId: 'agent-9' } })).toBe(false)
+  expect(isFreshDispatcherSpawn({ ...fresh, fork: true })).toBe(false)
+  expect(isFreshDispatcherSpawn({ ...fresh, isTeammate: true })).toBe(false)
+  expect(isFreshDispatcherSpawn({ ...fresh, workflow: { runId: 'wf_1', agentIndex: 1 } })).toBe(false)
+})
+
+test('the instructions are one labelled paragraph that does not override the role', () => {
+  const prompt = appendInstructions('Do the task.', ['First rule.', 'Second rule.'])
+  expect(prompt.startsWith('Do the task.\n\nAdditional instructions from the dispatcher settings files.')).toBe(true)
+  expect(prompt).toContain("never override them:\n- First rule.\n- Second rule.")
+})
+
+test('every fresh spawn of a role gets its instructions, the variant too, and the project replaces the global ones', async ($, on) => {
+  const { prompts } = world(on, {
+    [GLOBAL_FILE]: '## Agent instructions\n- developer: global rule\n- researcher: global research rule\n',
+    [PROJECT_FILE]: '## Agent instructions\n- developer: project rule\n- architect: plan small\n',
+  })
+  await $.agent.spawn(spawnInput('dispatcher:developer'))
+  await $.agent.spawn(spawnInput('dispatcher:developer-custom'))
+  await $.agent.spawn(spawnInput('dispatcher:researcher'))
+  await $.agent.spawn(spawnInput('dispatcher:code-reviewer'))
+
+  expect(prompts[0]).toBe(appendInstructions('x', ['project rule']))
+  expect(prompts[1]).toBe(appendInstructions('x', ['project rule']))
+  expect(prompts[2]).toBe(appendInstructions('x', ['global research rule']))
+  expect(prompts[3]).toBe('x')
+})
+
+test('a project none hides the global instructions, and an explicit model still wins beside them', async ($, on) => {
+  const { models, prompts } = world(on, {
+    [GLOBAL_FILE]: '## Agent models\n- developer: model=sonnet\n## Agent instructions\n- developer: global rule\n- researcher: research rule\n',
+    [PROJECT_FILE]: '## Agent instructions\n- developer: none\n',
+  })
+  await $.agent.spawn(spawnInput('dispatcher:developer'))
+  await $.agent.spawn(spawnInput('dispatcher:researcher', 'opus'))
+
+  expect(prompts).toEqual(['x', appendInstructions('x', ['research rule'])])
+  expect(models).toEqual(['sonnet', 'opus'])
+})
+
+test('instructions are read at every spawn and never added to resumed, forked or other agents', async ($, on) => {
+  const files: Record<string, string> = { [PROJECT_FILE]: '## Agent instructions\n- developer: first rule\n' }
+  const { prompts } = world(on, files)
+  await $.agent.spawn(spawnInput('dispatcher:developer'))
+
+  files[PROJECT_FILE] = '## Agent instructions\n- developer: second rule\n'
+  await $.agent.spawn(spawnInput('dispatcher:developer'))
+  await $.agent.spawn({ ...spawnInput('dispatcher:developer'), resume: { agentId: 'agent-9' } })
+  await $.agent.spawn({ ...spawnInput('dispatcher:developer'), fork: true })
+  await $.agent.spawn(spawnInput('general-purpose'))
+
+  expect(prompts).toEqual([
+    appendInstructions('x', ['first rule']), appendInstructions('x', ['second rule']), 'x', 'x', 'x',
+  ])
+})
+
+test('a fresh spawn of a role with a registered variant starts the variant, with the settings model and instructions', async ($, on) => {
+  const { models, prompts, types } = world(on, {
+    [PROJECT_FILE]: '## Agent models\n- developer: model=opus tools=Bash\n- architect: model=haiku\n## Agent instructions\n- developer: rule\n',
+  })
+  await startSession($)
+  await $.agent.spawn(spawnInput('dispatcher:developer'))
+  await $.agent.spawn(spawnInput('dispatcher:developer', 'sonnet'))
+  await $.agent.spawn(spawnInput('dispatcher:developer-custom'))
+  await $.agent.spawn(spawnInput('dispatcher:architect'))
+
+  expect(types).toEqual(['dispatcher:developer-custom', 'dispatcher:developer-custom', 'dispatcher:developer-custom', 'dispatcher:architect'])
+  expect(models).toEqual(['opus', 'sonnet', 'opus', 'haiku'])
+  expect(prompts.slice(0, 3)).toEqual(Array(3).fill(appendInstructions('x', ['rule'])))
+})
+
+test('resumed, forked, teammate, workflow and other agents keep their type', async ($, on) => {
+  const { types } = world(on, { [PROJECT_FILE]: '## Agent models\n- developer: tools=Bash\n' })
+  await startSession($)
+  const developer = spawnInput('dispatcher:developer')
+  await $.agent.spawn({ ...developer, resume: { agentId: 'agent-9' } })
+  await $.agent.spawn({ ...developer, fork: true })
+  await $.agent.spawn({ ...developer, isTeammate: true })
+  await $.agent.spawn({ ...developer, workflow: { runId: 'wf_1', agentIndex: 1 } })
+  await $.agent.spawn(spawnInput('developer'))
+  await $.agent.spawn(spawnInput('general-purpose'))
+
+  expect(types).toEqual(['dispatcher:developer', 'dispatcher:developer', 'dispatcher:developer', 'dispatcher:developer', 'developer', 'general-purpose'])
+})
+
+test('a refused registration and a later session without tools leave the base type', async ($, on) => {
+  const files: Record<string, string> = { [PROJECT_FILE]: '## Agent models\n- developer: tools=Bash\n- researcher: deny=WebFetch\n' }
+  const { types } = world(on, files, ['developer-custom'])
+  await startSession($)
+  await $.agent.spawn(spawnInput('dispatcher:developer'))
+  await $.agent.spawn(spawnInput('dispatcher:researcher'))
+
+  files[PROJECT_FILE] = '## Agent models\n- developer: model=haiku\n'
+  await startSession($)
+  await $.agent.spawn(spawnInput('dispatcher:researcher'))
+
+  expect(types).toEqual(['dispatcher:developer', 'dispatcher:researcher-custom', 'dispatcher:researcher'])
 })

@@ -309,3 +309,20 @@ test('a task notification prompt reaches the engine unchanged, as no hook rewrit
   await $.prompt.submit({ text: '<task-notification>done</task-notification>', origin: { kind: 'task-notification' }, wait: false })
   expect(reached).toEqual([{ text: '<task-notification>done</task-notification>', context: undefined }])
 })
+
+test('a variant agent gets the cap and the line of its role', async ($, on) => {
+  settingsWorld(on, { [PROJECT_FILE]: agentModels('- researcher: context=300000') })
+  const variant = listedAgent('dispatcher:researcher-custom', 240_000)
+  world(on, [variant])
+
+  const response = await $.tool.call(readInAgent)
+  expect(response.context).toEqual([describeContextUsage(variant, 300_000)])
+  expect(response.context?.[0]).toContain('240000 of 300000 tokens (per-agent cap 300000)')
+})
+
+test('the end of a variant agent run uses the cap of its role', async ($, on) => {
+  settingsWorld(on, { [PROJECT_FILE]: agentModels('- researcher: context=300000') })
+  const record = turnWorld(on, [listedAgent('dispatcher:researcher-custom', 100_000)])
+  await $.turn.complete(endOfRun(AGENT_ID))
+  expect(JSON.stringify(record.appended)).toContain('100000 of 300000 tokens (per-agent cap 300000)')
+})

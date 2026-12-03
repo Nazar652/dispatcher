@@ -11,7 +11,7 @@ A Claude Code plugin for guided development and project analysis. The `/dispatch
 | `/dispatch-status [task-id]` | Shows the state of a run without changing anything |
 | `/dispatch-resume <task-id>` | Resumes an interrupted run from its last saved checkpoint |
 | `/dispatch-cancel <task-id>` | Permanently cancels a run |
-| `/dispatch-settings ...` | Settings for the current project, such as how to start, test or lint it, and agent models |
+| `/dispatch-settings ...` | Settings for the current project, such as how to start, test or lint it, and per-agent models, tools and instructions |
 | `/dispatch-global-settings ...` | Settings for every project on this machine |
 
 If a short name is taken by another command, use the full one, for example `/dispatcher:dispatch`.
@@ -86,7 +86,7 @@ Both commands take `show`, `set`, `remove`, `replace` and `clear`, or free text,
 
 ### Agent models
 
-The `## Agent models` section of either file sets the model, the reasoning effort and the context cap per agent, one line per role, with any of the fields:
+The `## Agent models` section of either file sets the model, the reasoning effort, the context cap and the extra and denied tools per agent, one line per role, with any of the fields:
 
 ```
 ## Agent models
@@ -95,15 +95,48 @@ The `## Agent models` section of either file sets the model, the reasoning effor
 - researcher: model=haiku
 - architect: effort=max
 - developer: context=300000
+- researcher: tools=mcp__sentry__*,WebFetch
+- developer: deny=NotebookEdit
 ```
 
 - `model`: an alias (`sonnet`, `opus`, `haiku`, `fable`), which always means the latest version, or a full model ID such as `claude-opus-5-1` to pin a version.
 - `effort`: `low`, `medium`, `high`, `xhigh` or `max`.
 - `context`: the most active context, in tokens, that agents of the role may use: digits only, at least 50,000, default 500,000. The plugin's `context-usage.ts` hook measures each agent against it (held to the model's own window) and applies a change to running agents immediately; `/dispatch` and the agents stop at the limit on the next safe boundary. A value that is not a whole number of at least 50,000 is ignored.
+- `tools`: tools added to the role's own, as a comma-separated list without spaces: built-in tool names (`Bash`, `Edit`, `NotebookEdit`, `WebFetch`, ...) and MCP tools (`mcp__<server>__<tool>`, or `mcp__<server>__*` for every tool of a server). `none` clears the field.
+- `deny`: tools withheld from the role, in the same form, including one of its own.
+
+An entry with an argument pattern such as `Bash(git push:*)` is not supported and is ignored, like any entry that is not a tool name. A field with no valid entry is ignored, so the other file applies.
 
 Each field is resolved on its own: the project file first, then the global file, then the default. The default context cap is 500,000 tokens; the default model is the agent's own (`opus` for the architect and the security and database reviewers; `sonnet` for the developer and code reviewer; `haiku` for the manual tester and researcher) in its latest version; the default effort is whatever Claude Code picks for that agent. A running agent keeps its model and effort; a change applies the next time that agent is started fresh.
 
 The model is applied by the plugin's `agent.spawn` hook (`hooks/agent-models.ts`), because the Agent tool itself only accepts aliases. `/dispatch` passes the effort when it starts each agent. Setting effort needs Claude Code 2.1.292 or newer.
+
+### Agent tools
+
+`tools=` and `deny=` change what one role's agents may call, for example to give the researcher your Sentry MCP server or to take `WebFetch` from the developer. Each field is resolved on its own: a project value, even `none`, replaces the global one for that role; they are not merged.
+
+How it works: at session start the plugin (`hooks/agent-tools.ts`) registers, for each role with a `tools` or `deny` setting, a variant agent `dispatcher:<role>-custom`. It copies the role's `agents/<role>.md` (prompt, description, model, turn limit) with your tools added and the denied ones withheld, and the `agent.spawn` hook starts every fresh `dispatcher:<role>` as that variant. `/dispatch` still dispatches `dispatcher:<role>`; you may see the `-custom` name in agent lists and in `dispatcher context usage` lines. The variant is treated as the same role: same model setting, same context cap, same report guard.
+
+- Needs a Claude Code build that lets plugins register agents (`$.agent.register`); written against the plugin API of build 2.1.331. On a build without it the registration fails and the notice appears.
+- Timing: `tools` and `deny` apply from the next Claude Code session. A running session keeps its agents. A resumed agent keeps its tools.
+- If the engine refuses a registration, a notice names the role and the reason, and that role runs with its own tools.
+- **Risk, read this before granting tools.** The report guard (below) still limits the architect, manual tester, reviewers and researcher to Write of their own new report and refuses Edit even if `tools=Edit` grants it. Only Write and Edit are guarded; every other granted tool is not, for example `Bash`, `NotebookEdit`, `Agent` (it starts subagents the guard does not cover), `Skill` and MCP tools. `tools=Bash` lets a read-only role run commands and change files, `tools=Agent` lets it start a subagent whose own Write and Edit are not limited, and a write-capable MCP tool can change an external system. The role's own prompt still tells it to stay read-only, but nothing enforces that. You are responsible for what you grant.
+- A `settings.md` committed to a shared repository can grant tools and add instructions for everyone who uses it. Keep `.claude/personal/` ignored by Git; `/dispatch` lists the active grants, denials and instructions with their source at the start of each run, again when `/dispatch-resume` continues a run in a new Claude Code session, and before the first delegation of each role in an `/analyze` session. The list reflects the settings files as they are now, but the `tools` and `deny` in effect are those registered at the start of the current Claude Code session: an edit since then (including a removed grant or an added deny) applies only in the next session, and a role whose registration failed runs as the base agent. The notice shown at session start is the signal.
+- `deny=Write` for a role that writes a report (every role except the developer) stops it from delivering its report; `deny=Edit` or `deny=Write` for the developer stops it implementing. `/dispatch-settings` warns before saving these.
+
+### Agent instructions
+
+The `## Agent instructions` section of either file adds text to the task of every fresh agent of a role:
+
+```
+## Agent instructions
+
+- developer: Check Sentry for the issue before fixing a bug.
+- developer: Prefer small commits.
+- code-reviewer: none
+```
+
+Several lines for one role are kept in order; `none` clears the role's instructions (in the project file it hides the global ones). The project's lines for a role replace the global ones. The text is read each time an agent starts, so a change reaches the next fresh agent without restarting Claude Code; a running or resumed agent keeps its task. The plugin labels the text as additional guidance that never overrides the role's own rules (for example the architect stays read-only), the workflow's gates or the task contract. Do not put secrets in it.
 
 ### In each project
 
@@ -137,8 +170,9 @@ skills/                              analyze, dispatch, dispatch-status, dispatc
                                      dispatch-settings, dispatch-global-settings
 agents/                              the seven specialist agents
 hooks/hooks.json                     plugin hooks
-hooks/index.ts                       registers the four hook modules
-hooks/agent-models.ts                agent.spawn hook that applies per-agent models and reads the role settings (tests next to it)
+hooks/index.ts                       registers the five hook modules
+hooks/agent-models.ts                agent.spawn hook that applies per-agent models and instructions and starts a role's registered variant; reads the role settings (tests next to it)
+hooks/agent-tools.ts                 session.start hook that registers the per-role tool variants (tests next to it)
 hooks/context-usage.ts               tool.call hook that measures each dispatcher agent's context (tests next to it)
 hooks/report-guard.ts                tool.call and tool.check hooks that limit specialists' writes to their own new reports (tests next to it)
 hooks/paths.ts                       path helpers for POSIX and Windows paths, shared by the hooks (tests next to it)
@@ -148,7 +182,8 @@ scripts/restore_dispatch_orchestrator.py  original command hook for guided resto
 
 Hooks:
 
-- `agent-models.ts` (`agent.spawn`) sets the model of each fresh `dispatcher:*` agent from the settings files, unless the orchestrator passed one explicitly.
-- `context-usage.ts` (`tool.call`, `turn.complete`) measures the context of each `dispatcher:*` agent from the engine's own token count. It shows the agent itself a `dispatcher context usage` line after its tool results only from 80% of its limit; at the limit the line says it is reached. Each time such an agent's run ends, in the background, foreground or resumed, it also adds one line to the main conversation as a model-only reminder, so `/dispatch` records a measured number; it never changes the completion notification or the agent's report. The limit is the role's `context` setting (default 500,000), held to the model's window. It only reports and never blocks a tool.
-- `report-guard.ts` (`tool.call` on Write and Edit, `tool.check` on Write) lets the architect, manual tester, reviewers and researcher only create their own new report in `.claude/personal/.dispatcher/runs/<task>/reports/<role>/`, in a run the orchestrator has initialized; any other Write or Edit by them is refused with `Report write denied: ...`. It allows a valid report without a permission prompt, but your own deny and ask rules still apply. If the check itself fails, the call is refused. It does not affect the main session, the `developer` agent or any other agent.
+- `agent-models.ts` (`agent.spawn`) sets the model of each fresh `dispatcher:*` agent from the settings files, unless the orchestrator passed one explicitly, appends the role's `## Agent instructions` to its task, and starts a role that has a registered tools variant as `dispatcher:<role>-custom`.
+- `agent-tools.ts` (`session.start`) registers `dispatcher:<role>-custom` for each role with `tools` or `deny` settings (see Agent tools) and shows a notice when the engine refuses one.
+- `context-usage.ts` (`tool.call`, `turn.complete`) measures the context of each `dispatcher:*` agent from the engine's own token count. It shows the agent itself a `dispatcher context usage` line after its tool results only from 80% of its limit; at the limit the line says it is reached. Each time such an agent's run ends, in the background, foreground or resumed, it also adds one line to the main conversation as a model-only reminder, so `/dispatch` records a measured number; it never changes the completion notification or the agent's report. The limit is the role's `context` setting (default 500,000), held to the model's window. It only reports and never blocks a tool. A `dispatcher:<role>-custom` agent is measured as its role.
+- `report-guard.ts` (`tool.call` on Write and Edit, `tool.check` on Write) lets the architect, manual tester, reviewers and researcher only create their own new report in `.claude/personal/.dispatcher/runs/<task>/reports/<role>/`, in a run the orchestrator has initialized; any other Write or Edit by them is refused with `Report write denied: ...`. It allows a valid report without a permission prompt, but your own deny and ask rules still apply. If the check itself fails, the call is refused. `dispatcher:<role>-custom` variants are guarded as their role, whatever tools they were granted, but only their own Write and Edit are covered: every other granted tool (`Bash`, `NotebookEdit`, `Agent`, `Skill`, MCP tools) is not. It does not affect the main session, the `developer` agent or any other agent.
 - `session-start.ts` (`classic.SessionStart`) supplies the opening header on compact or resume, only for a session with an active `/dispatch` or `/analyze` registration, and adds nothing on startup, clear or fork. On compact or resume it also restores an active analysis run registered to that session.

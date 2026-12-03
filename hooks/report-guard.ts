@@ -1,5 +1,5 @@
 import type { EngineInterface, FsStat, Register } from 'claude-code'
-import { AGENT_PREFIX } from './agent-models'
+import { roleOfAgentType } from './agent-models'
 import { anchorPartCount, isSamePath, joinPath, pathStyle, splitPath, startsWithParts } from './paths'
 
 // Lets the report-only specialists (architect, manual tester, reviewers, researcher)
@@ -96,9 +96,9 @@ export const register: Register = on => {
   }).catch(($, e, next) => next.called ? next(e) : { decision: 'deny', reason: `${DENIAL_PREFIX}${CHECK_FAILED_REASON}` })
 }
 
-// a plain `dispatcher:architect` or an un-prefixed `architect` are both guarded
+// a plain `dispatcher:architect`, its variant `dispatcher:architect-custom` and an un-prefixed `architect` are all guarded
 function guardedRole(agentType: string): string | undefined {
-  const role = agentType.startsWith(AGENT_PREFIX) ? agentType.slice(AGENT_PREFIX.length) : agentType
+  const role = roleOfAgentType(agentType)
   return GUARDED_ROLES.has(role) ? role : undefined
 }
 

@@ -1,6 +1,6 @@
 ---
 name: dispatch-settings
-description: Creates, displays, and updates project-level settings for the /dispatch multi-agent workflow, including per-agent models and context caps. Project settings always override the machine-wide settings managed by /dispatch-global-settings.
+description: Creates, displays, and updates project-level settings for the /dispatch multi-agent workflow, including per-agent models, context caps, extra or denied tools and extra instructions. Project settings always override the machine-wide settings managed by /dispatch-global-settings.
 argument-hint: "[show|set|remove|replace|clear] [project instructions]"
 disable-model-invocation: true
 allowed-tools: Read Glob Grep Bash(git rev-parse --show-toplevel) Bash(git -C * check-ignore -- .claude/personal/.dispatcher/settings.md)
@@ -33,6 +33,10 @@ Examples:
 `/dispatch-settings set Do not run tests or linters without separate permission.`
 
 `/dispatch-settings set use claude-opus-5-1 with high effort for the developer agent`
+
+`/dispatch-settings set give the researcher the sentry MCP tools`
+
+`/dispatch-settings set the developer must check Sentry before fixing a bug`
 
 `/dispatch-settings remove the rule about running pytest`
 
@@ -97,6 +101,7 @@ Create `settings.md` with these headings:
 - `## Constraints and prohibited actions`
 - `## Environment`
 - `## Agent models`
+- `## Agent instructions`
 - `## Additional notes`
 
 Include this introductory text:
@@ -113,16 +118,42 @@ Use `Write` or `Edit` for the exact settings file. These tools are intentionally
 
 ## Agent models
 
-The `## Agent models` section holds one line per specialist role with any of the fields `model`, `effort` and `context`, for example:
+The `## Agent models` section holds one line per specialist role with any of the fields `model`, `effort`, `context`, `tools` and `deny`, for example:
 
 - `- developer: model=claude-opus-5-1 effort=high`
 - `- researcher: model=haiku`
 - `- architect: effort=max`
 - `- developer: model=sonnet context=300000`
+- `- researcher: tools=mcp__sentry__*,WebFetch`
+- `- developer: deny=NotebookEdit`
 
-Valid roles: `architect`, `developer`, `manual-tester`, `code-reviewer`, `security-reviewer`, `database-reviewer`, `researcher`. Valid `model` values: the aliases `sonnet`, `opus`, `haiku`, `fable` (always the latest version), or a full model ID starting with `claude-` (a pinned version). Valid `effort` values: `low`, `medium`, `high`, `xhigh`, `max`. Valid `context` values: the maximum active context of that role's agents as a whole number of tokens written in digits only, at least 50,000 (a smaller cap would leave no room for a fresh agent); the default is 500,000.
+Valid roles: `architect`, `developer`, `manual-tester`, `code-reviewer`, `security-reviewer`, `database-reviewer`, `researcher`. Valid `model` values: the aliases `sonnet`, `opus`, `haiku`, `fable` (always the latest version), or a full model ID starting with `claude-` (a pinned version). Valid `effort` values: `low`, `medium`, `high`, `xhigh`, `max`. Valid `context` values: the maximum active context of that role's agents as a whole number of tokens written in digits only, at least 50,000 (a smaller cap would leave no room for a fresh agent); the default is 500,000. Valid `tools` and `deny` values: a comma-separated list without spaces of tool names, each a built-in tool name (`Bash`, `Edit`, `Write`, `NotebookEdit`, `WebFetch`, ...) or an MCP tool name (`mcp__<server>__<tool>`, or `mcp__<server>__*` for every tool of that server), or `none`. `tools` adds tools to the role's own; `deny` withholds tools from it, including one of its own.
 
 Translate requests such as "use opus 5.1 for the developer with high reasoning" or "limit the developer's context to 300k" (`context=300000`) into this exact form; ask when a version is ambiguous instead of guessing an ID. Refuse any other role or value and list the valid ones. A full model ID is checked only for its form here; tell the human that a mistyped ID fails when that agent is started. A field left out falls back to the other settings file, then to the default: the agent's own model in its latest version, the effort Claude Code chooses, and a context cap of 500,000 tokens. When a role line is changed, keep the fields of that line the request does not mention.
+
+### Tools: validation, warnings and timing
+
+Translate requests such as "give the researcher the sentry MCP tools" (`tools=mcp__sentry__*`), "the developer must not use WebFetch" (`deny=WebFetch`) or "remove the researcher's extra tools" (`tools=none`) into this form. Ask for the exact MCP server and tool names when the request does not give them; do not guess them. Refuse an entry that is not a tool name, in particular one with an argument pattern such as `Bash(git push:*)` (it is not supported), and show the valid forms. `none` clears the field for that role in this file, so a project line `tools=none` also cancels the global grant; a field with no valid entry is ignored and the other file applies. The project value of a field replaces the global value for that role; it is not merged.
+
+Before saving, warn plainly and ask for confirmation in these cases:
+
+- Any `tools` entry for the architect, manual tester, code reviewer, security reviewer, database reviewer or researcher: the report guard still lets these roles Write only their own new report and refuses Edit even when it is granted, but only Write and Edit are guarded: every other granted tool is not, for example `Bash`, `NotebookEdit`, `Agent` (it starts subagents the guard does not cover), `Skill` and MCP tools. With `Bash`, for example, a read-only role can change files, and with `Agent` it can start a subagent that does; the role's own prompt rules still apply, but nothing enforces them. Granting any tool is the user's responsibility.
+- `deny` of `Write` for a role that writes a report (every role except the developer): the role then cannot write its report and its run fails.
+- `deny` of `Edit` or `Write` for the developer: the developer cannot implement the task.
+- A project file that is not ignored by Git (see the Git-ignore check): a committed `settings.md` grants tools and adds instructions for everyone who uses the repository.
+
+Timing: `tools` and `deny` take effect in the next Claude Code session, not in a running one, because the plugin registers the changed agents at session start; tell the human to restart Claude Code. `show` and `/dispatch` list the settings files as they are now, but the `tools` and `deny` in effect are those registered at the start of the current Claude Code session, so an edit since then (including a removed grant or an added deny) applies only in the next session, and a role whose registration failed runs as the base agent; the notice shown at session start is the signal. A role with such a setting runs as `dispatcher:<role>-custom` (same prompt, model and limits), which may show in agent lists and usage lines. If the engine refuses the registration, the plugin shows a notice and the role runs with its own tools.
+
+## Agent instructions
+
+The `## Agent instructions` section holds lines `- <role>: <text>` that the plugin appends to the task of every fresh agent of that role, for example:
+
+- `- developer: Check Sentry for the issue before fixing a bug.`
+- `- code-reviewer: Flag any change to the public API.`
+
+Valid roles are the same seven as above. Several lines for one role are kept in order; `- <role>: none` clears the role's instructions (in the project file it also hides the global ones). The project's instructions of a role replace the global ones for that role; they are not merged. Translate requests such as "the developer must check Sentry first" into one such line, and keep each instruction to one line.
+
+Tell the human these instructions are added guidance: they never override the role's own rules (for example the architect stays read-only), this workflow's gates or the task contract. They are read at each agent start, so they apply to the next fresh agent without a restart, but not to an agent that is already running or resumed. Never put secret values in them (see Secret handling).
 
 ## Show operation
 
@@ -131,7 +162,7 @@ For `show`:
 1. Resolve the project root.
 2. Read the project `settings.md` if it exists and display its contents, or report `NO_PROJECT_SETTINGS`.
 3. Read `~/.claude/personal/.dispatcher/settings.md` if it exists and list which of its settings this project overrides, or report `NO_GLOBAL_SETTINGS`.
-4. Show the effective model, effort and context cap per agent role and where each comes from (`project`, `global`, or `default`).
+4. Show the effective model, effort, context cap, extra tools, denied tools and instructions per agent role and where each comes from (`project`, `global`, or `default`). Mark `tools` and `deny` that apply only from the next Claude Code session.
 5. Do not create or modify files.
 
 ## Set operation
@@ -200,6 +231,8 @@ Do not store:
 - session cookies
 - recovery codes
 
+This covers `## Agent instructions` lines and tool names too.
+
 The file may safely contain:
 
 - environment-variable names
@@ -256,7 +289,7 @@ A project instruction may explicitly skip individual tests, linters, formatters,
 
 Future `/dispatch` runs must record each such omission as `SKIPPED_BY_PROJECT_POLICY`, including its policy source and residual risk. A skipped check is never reported as `PASS`.
 
-Updated settings automatically apply to future `/dispatch` runs. A changed `context` cap in `## Agent models` is the exception: the plugin hook reads the settings files on every measurement, so it applies at once, including to running agents, and the run's recorded value follows the limit in the latest plugin line. A changed `model` or `effort` applies only when that role is next created fresh.
+Updated settings automatically apply to future `/dispatch` runs. A changed `tools` or `deny` applies only from the next Claude Code session (see Tools: validation, warnings and timing). A changed `context` cap in `## Agent models` is the other exception: the plugin hook reads the settings files on every measurement, so it applies at once, including to running agents, and the run's recorded value follows the limit in the latest plugin line. A changed `model`, `effort` or instruction applies only when that role is next created fresh.
 
 All run paths below are relative to the resolved `<project-root>`. Workflow state belongs only in `<project-root>/.claude/personal/.dispatcher/runs/`, never at the repository top level or in the global user-level `~/.claude` directory.
 

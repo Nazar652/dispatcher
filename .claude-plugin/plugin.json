@@ -1,5 +1,5 @@
 {
   "name": "dispatcher",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Guided development with /dispatch and evidence-based project analysis with /analyze, with shared status, resume, cancellation and settings."
 }

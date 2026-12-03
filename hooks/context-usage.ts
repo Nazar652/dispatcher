@@ -1,5 +1,5 @@
 import type { AgentInfo, EngineInterface, Register } from 'claude-code'
-import { AGENT_PREFIX, readAgentSettings } from './agent-models'
+import { AGENT_PREFIX, readAgentSettings, resolveField, roleOfAgentType } from './agent-models'
 import type { AgentSettingsFiles } from './agent-models'
 
 // Reports how full each dispatcher specialist's context is, from the engine's
@@ -14,9 +14,7 @@ const DEFAULT_CONTEXT_CAP_TOKENS = 500_000
 type MeasuredAgent = Pick<AgentInfo, 'id' | 'type' | 'tokenCount' | 'contextWindowSize'>
 
 export function resolveContextCap(role: string, settings: AgentSettingsFiles): number {
-  return settings.projectSettings[role]?.contextTokens
-    ?? settings.globalSettings[role]?.contextTokens
-    ?? DEFAULT_CONTEXT_CAP_TOKENS
+  return resolveField(role, 'contextTokens', settings) ?? DEFAULT_CONTEXT_CAP_TOKENS
 }
 
 // a model window smaller than the cap is the limit that counts
@@ -58,7 +56,7 @@ export const register: Register = on => {
     const agent = (await $.agent.list()).find(listed => listed.id === e.agentId)
     if (agent === undefined || !agent.type.startsWith(AGENT_PREFIX)) return response
 
-    const cap = resolveContextCap(agent.type.slice(AGENT_PREFIX.length), await readSettingsOrDefault($))
+    const cap = resolveContextCap(roleOfAgentType(agent.type), await readSettingsOrDefault($))
     if (agent.tokenCount < noticeThreshold(contextLimit(agent, cap))) return response
 
     return { ...response, context: [...(response.context ?? []), describeContextUsage(agent, cap)] }
@@ -75,7 +73,7 @@ export async function reportFinishedRun($: EngineInterface, agentId: string): Pr
   const agent = (await $.agent.list()).find(listed => listed.id === agentId)
   if (agent === undefined || !agent.type.startsWith(AGENT_PREFIX) || agent.tokenCount <= 0) return
 
-  const cap = resolveContextCap(agent.type.slice(AGENT_PREFIX.length), await readSettingsOrDefault($))
+  const cap = resolveContextCap(roleOfAgentType(agent.type), await readSettingsOrDefault($))
   await $.session.append({
     message: { type: 'user', content: [{ type: 'text', text: describeContextUsage(agent, cap) }] },
   })

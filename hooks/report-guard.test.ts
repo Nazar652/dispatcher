@@ -281,6 +281,41 @@ test('an un-prefixed specialist type is guarded as well', async ($, on) => {
   expect(response.deny).toContain('Report write denied: ')
 })
 
+test("a specialist's variant is guarded like its role: own new report only, and no Edit even when granted", async ($, on) => {
+  session(on, initializedRun(POSIX), () => [
+    listedAgent(AGENT_ID, 'dispatcher:architect-custom'),
+    listedAgent('reviewer-1', 'dispatcher:code-reviewer-custom'),
+  ])
+
+  const ownReport = await $.tool.call({ tool: 'Write', file_path: reportOf(POSIX), content: 'x', agentId: AGENT_ID })
+  expect(ownReport.result).toBe('written')
+
+  const otherRole = await $.tool.call({ tool: 'Write', file_path: reportOf(POSIX, 'code-reviewer'), content: 'x', agentId: AGENT_ID })
+  expect(otherRole.deny).toBe("Report write denied: Write is limited to this project's runs/<task>/reports/<role> directory.")
+
+  const outside = await $.tool.call({ tool: 'Write', file_path: at(POSIX, 'notes.md'), content: 'x', agentId: 'reviewer-1' })
+  expect(outside.deny).toContain('Report write denied: ')
+
+  const edited = await $.tool.call({
+    tool: 'Edit', file_path: reportOf(POSIX), old_string: 'a', new_string: 'b', agentId: AGENT_ID,
+  })
+  expect(edited.deny).toBe("Report write denied: Only a configured specialist's Write call is permitted.")
+})
+
+test('the variant of the developer stays unguarded, and a crafted type name is not a guarded role', async ($, on) => {
+  session(on, initializedRun(POSIX), () => [
+    listedAgent('developer-1', 'dispatcher:developer-custom'),
+    listedAgent('crafted-1', 'dispatcher:architect-custom-custom'),
+  ])
+  const outside = at(POSIX, 'notes.md')
+
+  for (const agentId of ['developer-1', 'crafted-1']) {
+    const edited = await $.tool.call({ tool: 'Edit', file_path: outside, old_string: 'a', new_string: 'b', agentId })
+    expect(edited.deny).toBeUndefined()
+    expect(edited.text).toBe('core verdict')
+  }
+})
+
 test('the main session, other agents, teammates and unlisted agents are left to the core verdict', async ($, on) => {
   session(on, initializedRun(POSIX), () => [
     listedAgent('developer-1', 'dispatcher:developer'),

@@ -53,3 +53,36 @@ test('the single entry also activates the report guard', async ($, on) => {
   const response = await $.tool.call({ tool: 'Write', file_path: `${PROJECT}/notes.md`, content: 'x', agentId: AGENT_ID })
   expect(response.deny).toBe("Report write denied: Write is limited to this project's runs/<task>/reports/<role> directory.")
 })
+
+test('the single entry also activates the tool variants and the instructions', async ($, on) => {
+  const spawned: { type: string, prompt: string }[] = []
+  const registered: string[] = []
+  mock.env(on, { HOME })
+  on('session.cwd', () => ({ value: PROJECT }))
+  on('fs.exists', ($, e) => ({ value: e.path === `${PROJECT}/.git` }))
+  on('fs.read', ($, e) => {
+    if (e.path.endsWith('/agents/developer.md')) return { value: '---\ndescription: Builds.\ntools: Read, Edit\nmodel: sonnet\nmaxTurns: 80\n---\nYou build.' }
+    if (e.path !== `${PROJECT}/.claude/personal/.dispatcher/settings.md`) throw new Error(`missing ${e.path}`)
+    return { value: '## Agent models\n\n- developer: tools=Bash\n\n## Agent instructions\n\n- developer: check Sentry\n' }
+  })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('agent.register', ($, e) => {
+    registered.push(e.name)
+    return { value: { agent: `dispatcher:${e.name}` } }
+  })
+  on('agent.spawn', ($, e) => {
+    spawned.push({ type: e.subagentType, prompt: e.prompt })
+    return { model: e.model ?? 'default', agentId: AGENT_ID }
+  })
+
+  await $.session.start({ cwd: PROJECT, surface: null, isInteractive: false })
+  await $.agent.spawn({
+    tool_use_id: 'call-1', prompt: 'x', description: 'x', subagentType: 'dispatcher:developer',
+    provider: { plugin: 'engine', tier: 'core' }, parentModel: 'opus', background: false, fork: false,
+  })
+
+  expect(registered).toEqual(['developer-custom'])
+  expect(spawned).toHaveLength(1)
+  expect(spawned[0]?.type).toBe('dispatcher:developer-custom')
+  expect(spawned[0]?.prompt).toContain('- check Sentry')
+})

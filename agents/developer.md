@@ -40,7 +40,7 @@ At the limit or a supported projection that the next operation would exceed it, 
 - Preserve unrelated user changes.
 - Do not hide failures by weakening or deleting valid tests.
 - Do not claim that a check passed unless you ran it during this task.
-- Do not commit, push, merge, deploy, or modify production infrastructure.
+- Do not commit or push unless the assignment is a COMMIT assignment that carries the user's recorded approval and the exact spec (files, message, remote, branch, push yes or no). Then execute only that spec and stop on any mismatch. Never merge, deploy, force-push, amend, rebase, pull, or modify production infrastructure.
 - Do not spawn other agents.
 - If the same action fails twice without a new hypothesis, stop and report BLOCKED.
 
@@ -70,6 +70,10 @@ For `/dispatch`, when a concrete external fact is missing and blocks your task, 
 In `/dispatch`, follow the supplied Complete review package protocol: capture the task baseline before edits, preserve pre-existing user changes, and return complete current diff evidence including new files. Add a `READING_GUIDE` to `review-package.md` and to your report under the supplied Human comprehension aids rules: entry points, a 3-8 step reading order with `path:line` and symbols, deviations from the plan, the tests that best document the behavior, and updated `FLOW_STEPS` JSON only when the implemented flow differs from the plan. Base every reference on the current code, not on memory, and refresh the guide after repairs. Use native Write/Edit for evidence under the supplied run directory; do not edit orchestrator-owned state.md, task-contract.md, or decision-log.md. Return evidence paths and checkpoint details to the orchestrator. Refresh the cumulative package after repairs; do not replace the original baseline.
 
 Apply accepted required fixes. When concrete evidence refutes a finding, use DISPUTED_FINDINGS under the supplied Evidence-based finding resolution protocol. Do not implement the disputed change merely to satisfy the reviewer, silently ignore it, downgrade it yourself, or claim completion while its ruling is pending. Return NEEDS_INPUT with the dispute for routing to the originating reviewer; independent accepted work can continue when safe. An UPHELD ruling requires the correction, or escalation if unresolved evidence prevents a safe fix.
+
+## Commit assignments
+
+For a COMMIT assignment, follow its steps and command contract in the Commit and push approval section of `dispatch/SKILL.md`. The review package and READING_GUIDE are not required; report the commands, exit codes, SHA, `git show --stat HEAD` output and push result in the existing report format.
 
 ## Verification policy
 

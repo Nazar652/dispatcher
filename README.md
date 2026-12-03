@@ -18,6 +18,12 @@ If a short name is taken by another command, use the full one, for example `/dis
 
 The agents are `architect`, `developer`, `manual-tester`, `code-reviewer`, `security-reviewer`, `database-reviewer` and `researcher`, all prefixed with `dispatcher:`.
 
+## Commits and follow-up changes
+
+When all checks of a `/dispatch` run pass, the run does not finish yet: it shows a commit proposal with the repository, branch, remote, the exact files, a one-line message and a warning for files that already had other changes. Nothing is committed or pushed until you choose in the chat: `1` commit and push, `2` commit only, `3` not now. A bare "yes" means commit only. The same developer runs Git for exactly the approved files, never with force, amend, pull or rebase. Runs already in progress are unaffected.
+
+If you ask for a change in the same chat after a run is done, `/dispatch` asks once whether to reopen that run. After "yes" the same run continues with the same agents, repeats the needed checks and offers a new commit; after "no" the run stays done and the request is handled as an ordinary chat outside the workflow. Cancelled runs and runs from other chats are not reopened.
+
 ## Project analysis
 
 Use `/analyze How does customer matching work?` for an answer with references to the relevant code. A larger investigation such as `/analyze Compare draft quality before and after style notes` keeps its questions, data sources, calculations and checks in a run directory. Use the task ID printed in chat with `/dispatch-status`, `/dispatch-resume` or `/dispatch-cancel`. Analysis finishes when the questions are addressed and the requested deliverable is verified.

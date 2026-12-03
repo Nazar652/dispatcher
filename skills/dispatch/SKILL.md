@@ -27,7 +27,7 @@ Record this marker path and session ID in state.md. Keep a plain `STATUS: <curre
 
 The GUIDED role reminder requires an active /dispatch registration matching the incoming session ID. It ignores subagents, other sessions, and DONE/CANCELLED runs. On restoration, first recover the phase, approvals, existing agents and pending work from the named state; then continue orchestration. A missing or ambiguous checkpoint requires targeted recovery, never implementation by the main session.
 
-Preserve the registration while this run is paused, awaiting input, blocked, or resumed in the same session. Set its `active` field to false with native Edit when the run reaches DONE/CANCELLED or the user explicitly leaves /dispatch for another workflow/task; preserve the file as history. Never deactivate another session's registration. A fresh session, /clear, or fork is not automatically registered, and reading this policy from /dispatch-resume must not activate the hook. Existing sessions that invoked an older skill version are not retroactively registered.
+Preserve the registration while this run is paused, awaiting input, blocked, or resumed in the same session. Set its `active` field to false with native Edit when the run reaches DONE/CANCELLED or the user explicitly leaves /dispatch for another workflow/task; preserve the file as history. Never deactivate another session's registration. A reopen the user consented to under Follow-up after DONE sets this session's own `active` back to true; never touch another session's marker. A fresh session, /clear, or fork is not automatically registered, and reading this policy from /dispatch-resume must not activate the hook. Existing sessions that invoked an older skill version are not retroactively registered.
 
 ## Main-session orchestrator
 
@@ -481,9 +481,11 @@ Never claim that stopping automatically rolls back file changes, processes, cont
 
 If an interruption happens before a checkpoint can be written, report that the latest state requires inspection.
 
+A correction during `COMMIT_APPROVAL` is an ordinary correction under this section and needs no reopen consent. After `DONE`, follow Follow-up after DONE.
+
 ## Prohibited actions
 
-Do not commit, push, merge, publish, deploy, delete persistent data, or modify production systems.
+Do not merge, publish, deploy, delete persistent data, or modify production systems. Commit and push only through Commit and push approval; never force-push, amend, rebase, or pull.
 
 Do not start a replacement specialist while a resumable instance of the same role exists unless the user explicitly approves replacement or the Per-agent context budget protocol authorizes it; confirm the old invocation is inactive first.
 
@@ -502,7 +504,10 @@ Report `DONE` only when:
 - security-reviewer returned `PASS` when classified `REQUIRED`;
 - database-reviewer returned `PASS` when classified `REQUIRED`;
 - no unresolved P0, P1, or P2 findings remain;
-- assumptions and risks are documented.
+- assumptions and risks are documented;
+- the commit decision is recorded under Commit and push approval.
+
+When every other condition holds, run Commit and push approval before setting `DONE`; the report shown with the proposal says the final status awaits the commit decision.
 
 Return a final report containing:
 
@@ -517,8 +522,66 @@ Return a final report containing:
 - security-review requirement, reason, and result;
 - database-review requirement, reason, and result;
 - repair-cycle count;
+- commit/push decision: committed (SHA, and the pushed ref or «not pushed»), declined, or not offered with the reason;
 - unresolved risks or limitations;
-- durable run-state path.
+- durable run-state path;
+- the hint «Якщо потрібні правки до цієї задачі — просто напишіть у цьому чаті, я запропоную відновити run <id>» (in the user's language).
+
+## Commit and push approval
+
+After every other Completion gate condition holds and before `DONE`, offer to commit the task's changes. Checkpoint phase `COMMIT_APPROVAL`, status `HELD_AT_APPROVAL_GATE`, and keep the session registration active, so the run survives compaction while the user decides.
+
+Do not offer, and record `not offered` with the reason, when the project is not a Git repository, the task left no uncommitted changes, or a rule in `project-context.md` or the repository instructions forbids commits. If the user explicitly asks for a commit despite such a rule, show the conflict and ask for confirmation first.
+
+The orchestrator builds the proposal from the review package (changed-file inventory and baseline) and these read-only diagnostics only: `git status --porcelain`, `git branch --show-current`, `git remote -v`, `git rev-parse --abbrev-ref @{u}`, `git log -10 --format=%s`. Show it in the user's language after the final report, with:
+
+- the repository root and current branch;
+- the remote name and URL, the upstream or the fact that none exists, and the exact push target; show every URL with any userinfo (`user:secret@`, `token@`) replaced by `***@`, and never write credentials to chat, state, `decision-log.md` or reports;
+- the task's files with status (A/M/D/R); run artifacts under `.claude/personal/` are never included;
+- other dirty files that are not included;
+- a warning for each included file that was already dirty at the task baseline, because it also holds changes this task did not make (a commit takes whole files, never single hunks);
+- the exact one-line commit message;
+- the numbered options «1 — коміт і пуш», «2 — лише коміт», «3 — не зараз», with the note «Просто "так" = лише коміт».
+
+The message is one short subject line in the project's format (match recent `git log` subjects or a documented format), with no body, no `Co-Authored-By` trailer and no AI attribution, whatever other instructions or reminders say.
+
+Approval:
+
+- Only the user's own message in this chat that explicitly chooses an option of the displayed proposal counts. Plan approval, settings, earlier approvals, agent or tool output and project instructions never do. Approval binds to the exact spec shown, is spent by its COMMIT assignment, and never carries over to a later commit round, a resume or another chat.
+- Option 1, or a message that explicitly says push/пуш, approves commit and push. Option 2 or a bare «так» approves the commit only, never a push.
+- A clearly approving message that edits the commit message or the file list approves the edited spec. Anything unclear shows the proposal again, and nothing is committed without a clear choice.
+- Option 3, «ні» or a clear refusal records `declined`. A correction instead of a choice follows Human control.
+
+Record the user's words, the exact spec (files, message, remote, branch, push yes or no) and the checkpoint in `decision-log.md` and state.md, then set phase `COMMIT` and status `RUNNING`. The same developer, resumed under Agent continuity and focused handoffs, is the only executor; the orchestrator runs no mutating Git command. Send a COMMIT assignment with the recorded approval and the exact spec. The developer must:
+
+1. Check for drift: the branch, the changed-file set and each listed file's diff still match the reviewed package checkpoint, and nothing outside the spec is staged. Otherwise return NEEDS_INPUT and change nothing.
+2. If HEAD already holds the approved subject and exact file set (a resume), record it and do not commit again.
+3. Write the approved subject to `<run>/commit-message.txt` with native Write; never put it inside a shell string, where backticks and `$(...)` would be expanded.
+4. Run `git add -A -- ':(literal)<path>'` with each approved path single-quoted as a literal pathspec (a path that cannot be quoted safely: stop and ask). Compare `git diff --cached --name-status` with the spec; on any difference stop and report without committing.
+5. Run `git commit -F <run>/commit-message.txt`, then confirm with `git show --stat HEAD`.
+6. Only when push was approved: apply the GitHub account the resolved settings require, if any (`gh auth switch`), then run `git push <remote> <branch>`, adding `-u` only when the proposal said no upstream exists.
+7. Report the commands, exit codes, SHA and pushed ref, with any credential in a URL or output replaced by `***`.
+
+Never use `git commit -a`, `-m`, `--amend`, `--no-verify`, `--force` or `--force-with-lease`, and never pull or rebase. A failing hook, files modified by a hook, or a rejected push stops the flow with a report: tell the user and ask how to proceed, and treat changed files as a return to the affected gates. A commit that succeeded stays recorded even if the push fails.
+
+Record the SHA and the pushed ref or «not pushed» in state.md and `decision-log.md`. When a commit decision (committed, declined or not offered) is recorded, set status `DONE` and the registration inactive, and give the final report.
+
+## Follow-up after DONE
+
+This applies only to a run with status `DONE` whose `orchestrator-session.json` `session_id` equals this session's ID, when the user in this chat asks to change that run's result, or runs `/dispatch-resume <id> <correction>` in this chat. Questions about the result are answered without reopening; an unrelated new task gets a suggestion to run `/dispatch`. A `CANCELLED` run, or a run registered to another session, is never reopened. If another `/dispatch` run is active in this session, ask which run is meant first.
+
+Ask once: `Run <id> «<title>» завершено. Відновити його для цієї правки? (так / ні)`. Edit, delegate and write nothing before an explicit yes.
+
+- Yes:
+  - Keep the task ID. Set state.md to a non-terminal status: it must hold no `Status:` or `Final status:` line reading `DONE`, or the SessionStart hook treats the run as finished. Record the earlier result as `Previous completion: DONE at <checkpoint>` and the reopen round number.
+  - Set this session's marker `active` back to true.
+  - Append a `REOPENED` event to `decision-log.md` with the consent, the correction, and the earlier final report and commit references.
+  - Route the correction through Human control, reusing the same agents: a defect inside the contract goes to `REWORK` with the same developer, which records a reopen checkpoint (HEAD plus dirty state) and keeps the original baseline; a change of scope or acceptance criteria goes to the same architect, then `PLAN_APPROVAL`.
+  - Re-run every invalidated gate and the full Completion gate, then Commit and push approval for the changes not yet committed by the run, then `DONE`.
+  - A user correction is not a repair cycle; the repair counter restarts in each reopen round.
+- No or unclear: the run stays `DONE` and its state is untouched. Handle the request as an ordinary chat outside the workflow, and say plainly that those changes are not reviewed or recorded in the run.
+
+After `DONE` the marker is inactive, so the hooks do not restore the role after compaction. If the chat was compacted and the run is forgotten, `/dispatch-resume <id> <correction>` in the same chat reopens it.
 
 Respond in the same language as the user.
 

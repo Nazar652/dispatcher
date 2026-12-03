@@ -76,7 +76,7 @@ If the artifacts disagree or the resume point cannot be determined safely, repor
 
 Do not guess a resume phase when conflicting persisted evidence exists.
 
-Do not resume a workflow whose status is `DONE` or `CANCELLED`.
+Do not resume a workflow whose status is `DONE` or `CANCELLED`. The one exception is a `DONE` development run whose `orchestrator-session.json` `session_id` equals the current session: it may be reopened only through Follow-up after DONE in sibling `../dispatch/SKILL.md`, loaded as data, and only after the user's explicit consent there. A `CANCELLED` run, and a `DONE` run registered to another session, stay refused.
 
 A `BLOCKED` workflow may resume only after the blocker has been resolved or the human provides an instruction that resolves it.
 
@@ -143,6 +143,8 @@ First handle a pending CONTEXT_LIMIT handoff under the shared protocol; preserve
 - `DATABASE_REVIEW`: resume the stored database-reviewer when classified `REQUIRED`; otherwise report `STATE_INCONSISTENT`.
 - `QUALITY_GATES`: inspect persisted per-role results and live task state, then resume only required incomplete specialists without duplicating a running agent.
 - `REWORK`: resume the developer with persisted findings from the manual tester and every required reviewer.
+- `COMMIT_APPROVAL`: re-gather the read-only Git diagnostics and present the commit proposal again under Commit and push approval in sibling `../dispatch/SKILL.md`, then wait for a fresh choice in this chat. An approval recorded earlier, in another round or in another chat, never carries over.
+- `COMMIT`: inspect the developer's result and the live Git state under the same section. Never repeat a commit already recorded in state or present at HEAD. Only an approval already turned into phase `COMMIT` (recorded spec, this chat, the current commit round) proceeds to the developer, which still applies its drift check; otherwise return to `COMMIT_APPROVAL`.
 - `PAUSED`: use the recorded `resume_phase` or last unambiguous checkpoint.
 - `BLOCKED`: require a recorded resolution before continuing.
 
@@ -178,7 +180,7 @@ On interruption, persist the latest known phase, checkpoint, agent IDs, unresolv
 
 Stopping or resuming does not automatically roll back source-code changes. Do not claim otherwise. Existing working-tree changes remain until explicitly inspected and handled.
 
-Do not delete, reset, revert, overwrite, stage, commit, push, publish, or deploy unless the human separately and explicitly authorizes that action.
+Do not delete, reset, revert, overwrite, publish, or deploy unless the human separately and explicitly authorizes that action. Stage, commit and push only through Commit and push approval in sibling `../dispatch/SKILL.md`, executed by the developer after the user's explicit choice.
 
 ## Resume report
 

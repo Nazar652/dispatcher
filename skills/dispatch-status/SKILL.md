@@ -60,7 +60,7 @@ Terminal statuses include:
 - `CANCELLED`;
 - `BLOCKED`.
 
-A run waiting at `NEEDS_INPUT`, `CLARIFICATION`, `PLAN_APPROVAL`, `PAUSED`, `ARCHITECTURE`, `RESEARCH`, `IMPLEMENTATION`, `MANUAL_TESTING`, `CODE_REVIEW`, `SECURITY_REVIEW`, `DATABASE_REVIEW`, `QUALITY_GATES`, or `REWORK` is non-terminal.
+A run waiting at `NEEDS_INPUT`, `CLARIFICATION`, `PLAN_APPROVAL`, `PAUSED`, `ARCHITECTURE`, `RESEARCH`, `IMPLEMENTATION`, `MANUAL_TESTING`, `CODE_REVIEW`, `SECURITY_REVIEW`, `DATABASE_REVIEW`, `QUALITY_GATES`, `REWORK`, `COMMIT_APPROVAL`, or `COMMIT` is non-terminal. A reopened run is non-terminal again, with a `Previous completion: DONE` line in its state.
 
 ## Read persisted artifacts
 
@@ -112,6 +112,8 @@ Last recorded per-agent context usage, source/time, and effective limit (or unkn
 Compaction/replacement outcome and pending handoff:
 Last checkpoint:
 Repair cycle:
+Reopen rounds:
+Commit/push (decision, SHA, pushed ref):
 Pending questions:
 Research request/question, requester, return phase, result status/path (if used):
 Hard blockers:
@@ -147,6 +149,7 @@ NEXT SAFE ACTION
   - `/dispatch-resume <task-id>`;
   - `/dispatch-cancel <task-id>`;
   - answer pending questions;
-  - approve or revise the plan.
+  - approve or revise the plan;
+  - approve or decline the commit proposal.
 
 Keep the report concise and respond in the same language as the user.

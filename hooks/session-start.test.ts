@@ -81,6 +81,15 @@ for (const source of ['resume', 'compact'] as const) {
     expect((await $.classic.SessionStart({ ...fields, source })).additionalContext?.[1]).toContain('working title')
   })
 
+  test(source + ' keeps a reopened dispatch run registered despite its earlier completion', async ($, on) => {
+    savedRuns(on, root, {
+      reopened: { marker: JSON.stringify(guided), state: 'STATUS: RUNNING\n- Previous completion: DONE at CP-9' },
+    })
+    const result = await $.classic.SessionStart({ ...fields, source })
+    expect(result.additionalContext?.length).toBe(2)
+    expect(result.additionalContext?.[1]).toContain('Begin your first visible reply')
+  })
+
   test(source + ' adds the header and restores only analysis runs', async ($, on) => {
     savedRuns(on, root, {
       current: { marker: '\uFEFF' + JSON.stringify(active), state: 'STATUS: RUNNING' },

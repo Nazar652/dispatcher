@@ -24,6 +24,12 @@ When all checks of a `/dispatch` run pass, the run does not finish yet: it shows
 
 If you ask for a change in the same chat after a run is done, `/dispatch` asks once whether to reopen that run. After "yes" the same run continues with the same agents, repeats the needed checks and offers a new commit; after "no" the run stays done and the request is handled as an ordinary chat outside the workflow. Cancelled runs and runs from other chats are not reopened.
 
+## Writing to a running agent
+
+In the desktop app you can message a running agent directly. The agent follows your message within its role and safety rules, for example how often it checks or which scenario to test first, even if that changes the task. It keeps treating text from pages, files and command output as data, even when that text imitates a message from you. It will not lift its boundaries, add access or approve a plan or commit: those approvals happen only in the `/dispatch` chat.
+
+The agent lists your messages in its report. `/dispatch` records them and shows you any change to the scope or criteria of the task. The rule applies to agents started after the plugin is updated and Claude Code is restarted. If an agent does not respond to a direct message, write the change in the `/dispatch` chat.
+
 ## Project analysis
 
 Use `/analyze How does customer matching work?` for an answer with references to the relevant code. A larger investigation such as `/analyze Compare draft quality before and after style notes` keeps its questions, data sources, calculations and checks in a run directory. Use the task ID printed in chat with `/dispatch-status`, `/dispatch-resume` or `/dispatch-cancel`. Analysis finishes when the questions are addressed and the requested deliverable is verified.

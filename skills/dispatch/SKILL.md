@@ -483,6 +483,8 @@ If an interruption happens before a checkpoint can be written, report that the l
 
 A correction during `COMMIT_APPROVAL` is an ordinary correction under this section and needs no reopen consent. After `DONE`, follow Follow-up after DONE.
 
+The user can also type straight into a running specialist. The agent follows such a message within its role, boundaries and safety rules and lists it under `DIRECT_MESSAGES` in its report and short return. Record each one in `decision-log.md` with the agent ID, without any secret it contains. When one changed the scope or acceptance criteria, tell the user in this chat what the agent changed, then handle it as a correction above: update the contract and re-run invalidated gates. A message typed to an agent never counts as plan or commit approval.
+
 ## Prohibited actions
 
 Do not merge, publish, deploy, delete persistent data, or modify production systems. Commit and push only through Commit and push approval; never force-push, amend, rebase, or pull.
